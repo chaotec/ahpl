@@ -1,0 +1,121 @@
+; str: length-explicit byte helpers. No allocations inside.
+
+@str_len 1
+  = 1 #0
+  ^ != 0 #0
+    c 2 @byte 0 1
+    ? == 2 #0
+      r 1
+    + 1 1 #1
+  r 1
+
+; eq_at(buf, off, lit): buf[off..] equals NUL-terminated lit?
+@eq_at 3
+  c 3 @str_len 2
+  = 4 #0
+  ^ < 4 3
+    + 5 1 4
+    c 6 @byte 0 5
+    c 7 @byte 2 4
+    ? != 6 7
+      r #0
+    + 4 4 #1
+  r #1
+
+; starts_at(buf, start, end, lit): lit is a prefix of buf[start..end)?
+@starts_at 4
+  c 4 @str_len 3
+  - 5 2 1
+  ? < 5 4
+    r #0
+  = 6 #0
+  ^ < 6 4
+    + 7 1 6
+    c 8 @byte 0 7
+    c 9 @byte 3 6
+    ? != 8 9
+      r #0
+    + 6 6 #1
+  r #1
+
+; find_lit(buf, len, lit): index of lit in buf[0..len), or -1
+@find_lit 3
+  = 3 #0
+  c 4 @str_len 2
+  ? == 4 #0
+    r #0
+  ^ <= 3 1
+    c 5 @starts_at 0 3 1 2
+    ? 5
+      r 3
+    + 3 3 #1
+  r #-1
+
+; append_bytes(dst, src, srclen, off) -> next offset
+@append_bytes 4
+  = 4 #0
+  ^ < 4 2
+    + 5 3 4
+    c 6 @byte 1 4
+    c _ @setbyte 0 5 6
+    + 4 4 #1
+  + 7 3 2
+  r 7
+
+; append_cstr(dst, s, off) -> next offset
+@append_cstr 3
+  c 3 @str_len 1
+  c 0 @append_bytes 0 1 3 2
+  r 0
+
+; append_int(dst, n, off) -> next offset
+@append_int 3
+  = 3 #0
+  = 4 1
+  ? < 1 #0
+    = 3 #1
+    = 4 #0
+    - 4 4 1
+  ? 3
+    c _ @setbyte 0 2 #45
+    + 2 2 #1
+  = 5 #1
+  = 6 4
+  ^ >= 6 #10
+    / 6 6 #10
+    + 5 5 #1
+  = 7 2
+  + 2 2 5
+  = 8 5
+  ^ > 8 #0
+    - 8 8 #1
+    % 9 4 #10
+    + 9 9 #48
+    + 10 7 8
+    c _ @setbyte 0 10 9
+    / 4 4 #10
+  r 2
+
+; int_str(dst, n) -> dst, NUL-terminated
+@int_str 2
+  c 2 @append_int 0 1 #0
+  c _ @setbyte 0 2 #0
+  r 0
+
+; parse_int(s): unsigned decimal from NUL-terminated s, or -1
+@parse_int 1
+  = 1 #0
+  = 2 #0
+  ^ #1
+    c 3 @byte 0 2
+    ? == 3 #0
+      r 1
+    ? < 3 #48
+      r #-1
+    ? > 3 #57
+      r #-1
+    * 1 1 #10
+    - 3 3 #48
+    + 1 1 3
+    + 2 2 #1
+  r 1

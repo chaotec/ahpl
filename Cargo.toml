@@ -1,0 +1,12 @@
+[package]
+name = "ahpl"
+version = "0.1.0"
+edition = "2021"
+description = "AHPL — an AI-native language that compiles directly to machine code"
+
+[[bin]]
+name = "ahpl"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3

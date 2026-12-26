@@ -1,0 +1,31 @@
+# AHPL v2 cell form — GBNF grammar for constrained decoding.
+# One instruction per line, fixed fields, indentation-based blocks.
+
+root ::= ws program ws
+program ::= fn-decl (nl fn-decl)*
+fn-decl ::= "@" ident sp int nl indented-stmts
+indented-stmts ::= ind stmt (nl ind stmt)*
+stmt ::= if-stmt | while-stmt | simple
+simple ::= assign | binop | neg | not | load | store | call | print | ret
+assign ::= "=" sp cell sp operand
+binop ::= binop-op sp cell sp operand sp operand
+neg ::= "-" sp cell sp operand
+not ::= "~" sp cell sp operand
+load ::= "l" sp cell sp cell sp operand
+store ::= "s" sp cell sp operand sp operand
+call ::= "c" sp (cell | "_") sp "@" ident (sp operand)*
+print ::= "p" sp operand
+ret ::= "r" (sp operand)?
+if-stmt ::= "?" sp cond nl indented-stmts (nl ind ":" nl indented-stmts)?
+while-stmt ::= "^" sp cond nl indented-stmts
+cond ::= operand | binop-op sp operand sp operand
+operand ::= cell | "#" "-"? int | string
+binop-op ::= "+" | "-" | "*" | "/" | "%" | "&" | "|" | "x" | "<<" | ">>" | "==" | "!=" | "<" | "<=" | ">" | ">="
+cell ::= [0-9]+
+int ::= [0-9]+
+ident ::= [A-Za-z_] [A-Za-z0-9_]*
+string ::= "\"" ( [^"\\\n] | "\\" ["nrt\\0"] )* "\""
+sp ::= " "+
+nl ::= "\n" [ ]*
+ind ::= [ ]+
+ws ::= [ \t\n\r]*

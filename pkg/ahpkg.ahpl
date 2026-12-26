@@ -1,0 +1,333 @@
+; ahpkg — AHPL native package manager (written in AHPL v2)
+;
+; Commands:
+;   ahpkg new <dir>            create ahpl.pkg + main.ahpl
+;   ahpkg add <name> <path>    append a dep line to ahpl.pkg
+;   ahpkg list                 print ahpl.pkg
+;   ahpkg build                concat deps+main -> build/out.ahpl, compile to build/<name>
+;   ahpkg run [args...]        build, then exec build/<name> with args
+;
+; Manifest (ahpl.pkg):
+;   name hello
+;   version 0.1.0
+;   main main.ahpl
+;   dep util lib/util.ahpl
+;   compiler /abs/path/to/ahpl
+
+@read_all 1
+  c 1 @heap #1048576
+  c 2 @readfile 0 1 #1048575
+  ? < 2 #0
+    r #0
+  c _ @setbyte 1 2 #0
+  r 1
+
+@write_text 2
+  c 2 @strlen 1
+  c 3 @writefile 0 1 2
+  r 3
+
+@join 2
+  c 2 @heap #2048
+  c _ @setbyte 2 #0 #0
+  c _ @str_cat 2 0 1
+  r 2
+
+@file_exists 1
+  c 1 @heap #16
+  c 2 @readfile 0 1 #15
+  ? < 2 #0
+    r #0
+  r #1
+
+@self_dir 0
+  c 0 @argc
+  ? < 0 #1
+    r "./"
+  c 1 @arg #0
+  c 2 @strlen 1
+  = 3 2
+  ^ #1
+    ? <= 3 #0
+      r "./"
+    c 4 @byte 1 3
+    ? == 4 #47
+      + 5 3 #1
+      c 6 @heap #1024
+      = 8 #0
+      ^ < 8 5
+        c 9 @byte 1 8
+        c _ @setbyte 6 8 9
+        + 8 8 #1
+      c _ @setbyte 6 5 #0
+      r 6
+    - 3 3 #1
+  r "./"
+
+@line_len 2
+  = 2 1
+  ^ #1
+    c 3 @byte 0 2
+    ? == 3 #0
+      r 2
+    ? == 3 #10
+      r 2
+    + 2 2 #1
+  r 2
+
+@after_space 1
+  = 1 #0
+  ^ #1
+    c 2 @byte 0 1
+    ? == 2 #0
+      r #0
+    ? == 2 #32
+      + 3 0 1
+      + 3 3 #1
+      r 3
+    + 1 1 #1
+  r #0
+
+@parse_manifest 2
+  = 2 #0
+  ^ #1
+    c 4 @line_len 0 2
+    c 6 @byte 0 4
+    c _ @setbyte 0 4 #0
+    + 7 0 2
+    c 8 @str_starts 7 "name "
+    ? == 8 #1
+      + 5 7 #5
+      s 1 #0 5
+    c 8 @str_starts 7 "main "
+    ? == 8 #1
+      + 5 7 #5
+      s 1 #1 5
+    c 8 @str_starts 7 "compiler "
+    ? == 8 #1
+      + 5 7 #9
+      s 1 #2 5
+    c 8 @str_starts 7 "dep "
+    ? == 8 #1
+      + 5 7 #4
+      c 9 @after_space 5
+      ? != 9 #0
+        l 10 1 #4
+        + 11 10 #8
+        s 1 11 9
+        + 10 10 #1
+        s 1 #4 10
+    ? == 6 #0
+      r #0
+    + 2 4 #1
+  r #0
+
+@resolve_compiler 1
+  l 1 0 #2
+  ? != 1 #0
+    r 1
+  c 2 @self_dir
+  c 3 @join 2 "ahpl"
+  c 4 @file_exists 3
+  ? == 4 #1
+    r 3
+  c 5 @file_exists "target/release/ahpl"
+  ? == 5 #1
+    r "target/release/ahpl"
+  c 5 @file_exists "ahpl"
+  ? == 5 #1
+    r "ahpl"
+  r #0
+
+@exec_wait 2
+  c 2 @fork
+  ? == 2 #0
+    c _ @syscall #59 0 1 #0
+    p "exec failed\n"
+    c _ @exit #127
+  :
+    c 3 @alloc #16
+    c _ @syscall #7 2 3 #0 #0
+    l 4 3 #0
+    >> 4 4 #8
+    & 4 4 #255
+    r 4
+  r #0
+
+@build 1
+  c 1 @syscall #136 "build" #493
+  c 2 @resolve_compiler 0
+  ? == 2 #0
+    p "compiler not found\n"
+    r #1
+  c 3 @heap #2097152
+  c _ @setbyte 3 #0 #0
+  = 4 #0
+  l 5 0 #4
+  ^ < 4 5
+    + 6 4 #8
+    l 7 0 6
+    c 8 @read_all 7
+    ? == 8 #0
+      p "missing dep: "
+      c _ @prints 7
+      p "\n"
+      r #1
+    c _ @str_cat 3 3 8
+    + 4 4 #1
+  l 7 0 #1
+  ? == 7 #0
+    p "no main in manifest\n"
+    r #1
+  c 8 @read_all 7
+  ? == 8 #0
+    p "missing main: "
+    c _ @prints 7
+    p "\n"
+    r #1
+  c _ @str_cat 3 3 8
+  c 9 @write_text "build/out.ahpl" 3
+  ? < 9 #0
+    p "cannot write build/out.ahpl\n"
+    r #1
+  l 10 0 #0
+  ? == 10 #0
+    = 10 "pkg"
+  c 11 @heap #512
+  c _ @setbyte 11 #0 #0
+  c _ @str_cat 11 "build/" 10
+  s 0 #5 11
+  c 12 @heap #64
+  s 12 #0 2
+  s 12 #1 "build"
+  s 12 #2 "build/out.ahpl"
+  s 12 #3 "-o"
+  s 12 #4 11
+  s 12 #5 #0
+  c 13 @exec_wait 2 12
+  ? != 13 #0
+    p "build failed\n"
+    r 13
+  p "built "
+  c _ @prints 11
+  p "\n"
+  r #0
+
+@cmd_build 0
+  c 0 @read_all "ahpl.pkg"
+  ? == 0 #0
+    p "no ahpl.pkg (run ahpkg new first)\n"
+    r #1
+  c 1 @heap #256
+  c _ @parse_manifest 0 1
+  c 2 @build 1
+  r 2
+
+@cmd_run 0
+  c 0 @read_all "ahpl.pkg"
+  ? == 0 #0
+    p "no ahpl.pkg (run ahpkg new first)\n"
+    r #1
+  c 1 @heap #256
+  c _ @parse_manifest 0 1
+  c 2 @build 1
+  ? != 2 #0
+    r 2
+  l 3 1 #5
+  c 4 @heap #512
+  s 4 #0 3
+  c 5 @argc
+  = 6 #2
+  = 7 #1
+  ^ < 6 5
+    c 8 @arg 6
+    s 4 7 8
+    + 7 7 #1
+    + 6 6 #1
+  s 4 7 #0
+  c _ @syscall #59 3 4 #0
+  p "exec failed\n"
+  r #1
+
+@cmd_new 1
+  c 1 @syscall #136 0 #493
+  c 2 @join 0 "/ahpl.pkg"
+  c 3 @heap #1024
+  c _ @setbyte 3 #0 #0
+  c _ @str_cat 3 "name " 0
+  c _ @str_cat 3 3 "\nversion 0.1.0\nmain main.ahpl\n"
+  c 4 @heap #64
+  c 5 @resolve_compiler 4
+  ? != 5 #0
+    c _ @str_cat 3 3 "compiler "
+    c _ @str_cat 3 3 5
+    c _ @str_cat 3 3 "\n"
+  c 6 @write_text 2 3
+  c 7 @join 0 "/main.ahpl"
+  c 8 @write_text 7 "@main 0\n  p \"hello from ahpkg\\n\"\n"
+  p "created "
+  c _ @prints 0
+  p "\n"
+  r #0
+
+@cmd_add 2
+  c 2 @read_all "ahpl.pkg"
+  ? == 2 #0
+    p "no ahpl.pkg\n"
+    r #1
+  c 3 @heap #4096
+  c _ @setbyte 3 #0 #0
+  c _ @str_cat 3 2 "dep "
+  c _ @str_cat 3 3 0
+  c _ @str_cat 3 3 " "
+  c _ @str_cat 3 3 1
+  c _ @str_cat 3 3 "\n"
+  c 4 @write_text "ahpl.pkg" 3
+  p "added dep\n"
+  r #0
+
+@cmd_list 0
+  c 0 @read_all "ahpl.pkg"
+  ? == 0 #0
+    p "no ahpl.pkg\n"
+    r #1
+  c _ @prints 0
+  r #0
+
+@main 0
+  c 0 @argc
+  ? < 0 #2
+    p "usage: ahpkg <new|add|list|build|run>\n"
+    r #1
+  c 1 @arg #1
+  c 2 @str_eq 1 "new"
+  ? == 2 #1
+    ? < 0 #3
+      p "usage: ahpkg new <dir>\n"
+      r #1
+    c 3 @arg #2
+    c 4 @cmd_new 3
+    c _ @exit 4
+  c 2 @str_eq 1 "add"
+  ? == 2 #1
+    ? < 0 #4
+      p "usage: ahpkg add <name> <path>\n"
+      r #1
+    c 3 @arg #2
+    c 4 @arg #3
+    c 5 @cmd_add 3 4
+    c _ @exit 5
+  c 2 @str_eq 1 "list"
+  ? == 2 #1
+    c 3 @cmd_list
+    c _ @exit 3
+  c 2 @str_eq 1 "build"
+  ? == 2 #1
+    c 3 @cmd_build
+    c _ @exit 3
+  c 2 @str_eq 1 "run"
+  ? == 2 #1
+    c 3 @cmd_run
+    c _ @exit 3
+  p "unknown command\n"
+  r #1

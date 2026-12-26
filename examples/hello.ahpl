@@ -1,0 +1,8 @@
+; hello in AHPL v2
+@main 0
+  p "Hello from AHPL!\n"
+  = 0 #2
+  * 0 0 #3
+  + 0 0 #1
+  p 0
+  p "\n"

@@ -1,0 +1,32 @@
+(* AHPL v2 cell form — formal grammar. Line-oriented, LL(1), no keywords.
+   One instruction per line; blocks are indentation based. *)
+
+program     = { fn_decl } ;
+fn_decl     = "@" IDENT SP INT NL INDENT { stmt } ;
+stmt        = assign | binop | neg | not | load | store | call | print
+            | ret | if_stmt | while_stmt ;
+assign      = "=" SP CELL SP operand NL ;
+binop       = BINOP SP CELL SP operand SP operand NL ;
+neg         = "-" SP CELL SP operand NL ;
+not         = "~" SP CELL SP operand NL ;
+load        = "l" SP CELL SP CELL SP operand NL ;
+store       = "s" SP CELL SP operand SP operand NL ;
+call        = "c" SP ( CELL | "_" ) SP "@" IDENT { SP operand } NL ;
+print       = "p" SP operand NL ;
+ret         = "r" [ SP operand ] NL ;
+if_stmt     = "?" SP cond NL INDENT { stmt } [ ":" NL INDENT { stmt } ] ;
+while_stmt  = "^" SP cond NL INDENT { stmt } ;
+cond        = operand | BINOP SP operand SP operand ;
+
+operand     = CELL | "#" [ "-" ] INT | STRING ;
+CELL        = [0-9]+ ;
+BINOP       = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "x"
+            | "<<" | ">>" | "==" | "!=" | "<" | "<=" | ">" | ">=" ;
+IDENT       = [A-Za-z_] [A-Za-z0-9_]* ;
+INT         = [0-9]+ ;
+STRING      = '"' { escape | ~["\\\n] } '"' ;
+escape      = "\\" ( "n" | "t" | "r" | "\\" | '"' | "0" ) ;
+SP          = " "+ ;
+NL          = "\n" ;
+INDENT      = " "+ ;   (* deeper than the header line; spaces only *)
+(* ';' to end of line is a comment. *)

@@ -1,0 +1,575 @@
+; AHPL OS — arm64 bare-metal kernel, binary protocol on PL011 UART.
+; Frame: op:u8 [args]  ->  status:u8 [payload]
+; 0x00 ping -> 00
+; 0x01 ticks -> 00 u64
+; 0x02 heap_used -> 00 u64
+; 0x03 alloc:u64 n -> 00 u64 ptr
+; 0x04 echo:u8 len bytes -> 00 bytes
+; 0x05 halt -> 00
+; 0x06 cur_el -> 00 u64
+; --- files (ramfs) ---
+; 0x10 fs_write:u16 nlen name u32 dlen data -> 00 | 01 full | 02 err
+; 0x11 fs_read:u16 nlen name -> 00 u32 len data | 01 not found
+; 0x12 fs_list -> 00 u32 count [u16 nlen name u32 size]*
+; 0x13 fs_delete:u16 nlen name -> 00 | 01 not found
+; 0x14 fs_stat:u16 nlen name -> 00 u32 size | 01 not found
+; --- processes ---
+; 0x20 proc_spawn:u16 nlen name u8 kind -> 00 u32 pid | 01 err
+; 0x21 proc_list -> 00 u32 count [u32 pid u32 state u16 nlen name u64 counter]*
+; 0x22 proc_kill:u32 pid -> 00 | 01 err
+; 0x23 proc_info:u32 pid -> 00 record | 01 err
+; --- loopback network ---
+; 0x30 net_connect:u32 port -> 00 u32 fd | 01 err   (port 7 echo, port 80 HTTP)
+; 0x31 net_send:u32 fd u32 len bytes -> 00 u32 accepted | 01 err
+; 0x32 net_recv:u32 fd u32 max -> 00 u32 len bytes | 01 err
+; 0x33 net_close:u32 fd -> 00 | 01 err
+
+@put_u64 1
+  = 1 #0
+  ^ < 1 #8
+    & 2 0 #255
+    c _ @putchar 2
+    >> 0 0 #8
+    + 1 1 #1
+  r #0
+
+@get_u64 0
+  = 0 #0
+  = 1 #0
+  ^ < 1 #8
+    c 2 @getchar
+    << 4 1 #3
+    << 3 2 4
+    + 0 0 3
+    + 1 1 #1
+  r 0
+
+@put_u32 1
+  = 1 #0
+  ^ < 1 #4
+    & 2 0 #255
+    c _ @putchar 2
+    >> 0 0 #8
+    + 1 1 #1
+  r #0
+
+@get_u32 0
+  = 0 #0
+  = 1 #0
+  ^ < 1 #4
+    c 2 @getchar
+    << 4 1 #3
+    << 3 2 4
+    + 0 0 3
+    + 1 1 #1
+  r 0
+
+@put_u16 1
+  = 1 #0
+  ^ < 1 #2
+    & 2 0 #255
+    c _ @putchar 2
+    >> 0 0 #8
+    + 1 1 #1
+  r #0
+
+@get_u16 0
+  = 0 #0
+  = 1 #0
+  ^ < 1 #2
+    c 2 @getchar
+    << 4 1 #3
+    << 3 2 4
+    + 0 0 3
+    + 1 1 #1
+  r 0
+
+@get_bytes 2
+  = 2 #0
+  ^ < 2 1
+    c 3 @getchar
+    c _ @setbyte 0 2 3
+    + 2 2 #1
+  r #0
+
+@put_bytes 2
+  = 2 #0
+  ^ < 2 1
+    c 3 @byte 0 2
+    c _ @putchar 3
+    + 2 2 #1
+  r #0
+
+@copy_bytes 3
+  = 3 #0
+  ^ < 3 2
+    c 4 @byte 1 3
+    c _ @setbyte 0 3 4
+    + 3 3 #1
+  r #0
+
+@bytes_eq 3
+  = 3 #0
+  ^ < 3 2
+    c 4 @byte 0 3
+    c 5 @byte 1 3
+    != 6 4 5
+    ? 6
+      r #0
+    + 3 3 #1
+  r #1
+
+; ---------- ramfs ----------
+; tbl: 16 entries x 4 cells [name_ptr, name_len, data_ptr, data_len]; tbl[64]=count
+@fs_find 3
+  l 4 0 #64
+  = 5 #0
+  ^ < 5 4
+    * 6 5 #4
+    + 7 6 #1
+    l 7 0 7
+    ? == 7 2
+      l 8 0 6
+      c 9 @bytes_eq 8 1 2
+      ? 9
+        r 5
+    + 5 5 #1
+  r #-1
+
+@fs_write 5
+  c 5 @fs_find 0 1 2
+  ? >= 5 #0
+    c 6 @alloc 4
+    c _ @copy_bytes 6 3 4
+    * 7 5 #4
+    + 8 7 #2
+    s 0 8 6
+    + 9 7 #3
+    s 0 9 4
+    r #0
+  l 10 0 #64
+  ? >= 10 #16
+    r #1
+  c 11 @alloc 2
+  c _ @copy_bytes 11 1 2
+  c 12 @alloc 4
+  c _ @copy_bytes 12 3 4
+  * 13 10 #4
+  s 0 13 11
+  + 14 13 #1
+  s 0 14 2
+  + 15 13 #2
+  s 0 15 12
+  + 16 13 #3
+  s 0 16 4
+  + 17 10 #1
+  s 0 #64 17
+  r #0
+
+@fs_delete 3
+  c 3 @fs_find 0 1 2
+  ? < 3 #0
+    r #1
+  l 4 0 #64
+  - 5 4 #1
+  ^ < 3 5
+    * 6 3 #4
+    + 8 6 #4
+    = 9 #0
+    ^ < 9 #4
+      + 10 8 9
+      l 11 0 10
+      + 12 6 9
+      s 0 12 11
+      + 9 9 #1
+    + 3 3 #1
+  s 0 #64 5
+  r #0
+
+; ---------- processes ----------
+; tbl: 8 entries x 5 cells [state, name_ptr, name_len, counter, kind]
+@proc_free 1
+  = 1 #0
+  ^ < 1 #8
+    * 2 1 #5
+    l 3 0 2
+    ? == 3 #0
+      r 1
+    + 1 1 #1
+  r #-1
+
+@proc_spawn 4
+  c 4 @proc_free 0
+  ? < 4 #0
+    r #0
+  c 5 @alloc 2
+  c _ @copy_bytes 5 1 2
+  * 6 4 #5
+  s 0 6 #1
+  + 7 6 #1
+  s 0 7 5
+  + 8 6 #2
+  s 0 8 2
+  + 9 6 #3
+  s 0 9 #0
+  + 10 6 #4
+  s 0 10 3
+  + 11 4 #1
+  r 11
+
+@proc_poll 1
+  = 1 #0
+  ^ < 1 #8
+    * 2 1 #5
+    l 3 0 2
+    ? == 3 #1
+      + 4 2 #3
+      l 5 0 4
+      + 5 5 #1
+      s 0 4 5
+    + 1 1 #1
+  r #0
+
+@proc_kill 2
+  ? <= 1 #0
+    r #1
+  ? > 1 #8
+    r #1
+  - 2 1 #1
+  * 2 2 #5
+  l 3 0 2
+  ? == 3 #0
+    r #1
+  s 0 2 #0
+  r #0
+
+; ---------- loopback network ----------
+; tbl: 8 entries x 5 cells [state, rx_ptr, rx_len, rx_cap, port]
+@net_open 2
+  = 2 #0
+  ^ < 2 #8
+    * 3 2 #5
+    l 4 0 3
+    ? == 4 #0
+      c 5 @alloc #4096
+      s 0 3 #1
+      + 6 3 #1
+      s 0 6 5
+      + 7 3 #2
+      s 0 7 #0
+      + 8 3 #3
+      s 0 8 #4096
+      + 9 3 #4
+      s 0 9 1
+      r 2
+    + 2 2 #1
+  r #-1
+
+@net_send 4
+  ? < 1 #0
+    r #-1
+  ? >= 1 #8
+    r #-1
+  * 4 1 #5
+  l 5 0 4
+  ? == 5 #0
+    r #-1
+  + 6 4 #1
+  l 6 0 6
+  + 8 4 #2
+  l 7 0 8
+  + 9 4 #3
+  l 9 0 9
+  - 10 9 7
+  + 11 4 #4
+  l 11 0 11
+  ? == 11 #80
+    c 12 @strlen "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    ? > 12 10
+      r #-1
+    + 13 6 7
+    c _ @str_copy 13 "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+    + 14 7 12
+    s 0 8 14
+    r 12
+  ? > 3 10
+    r #-1
+  + 13 6 7
+  c _ @copy_bytes 13 2 3
+  + 14 7 3
+  s 0 8 14
+  r 3
+
+@net_recv 4
+  ? < 1 #0
+    r #-1
+  ? >= 1 #8
+    r #-1
+  * 4 1 #5
+  l 5 0 4
+  ? == 5 #0
+    r #-1
+  + 6 4 #1
+  l 6 0 6
+  + 8 4 #2
+  l 7 0 8
+  = 9 7
+  ? > 9 3
+    = 9 3
+  c _ @copy_bytes 2 6 9
+  - 10 7 9
+  ? > 10 #0
+    + 11 6 9
+    c _ @copy_bytes 6 11 10
+  s 0 8 10
+  r 9
+
+@net_close 2
+  ? < 1 #0
+    r #1
+  ? >= 1 #8
+    r #1
+  * 1 1 #5
+  l 2 0 1
+  ? == 2 #0
+    r #1
+  s 0 1 #0
+  + 3 1 #2
+  s 0 3 #0
+  r #0
+
+; ---------- dispatch ----------
+; handle(op, fs, proc, net, scratch)
+@handle 5
+  ? == 0 #0
+    c _ @putchar #0
+    r #0
+  ? == 0 #1
+    c _ @putchar #0
+    c 5 @ticks
+    c _ @put_u64 5
+    r #0
+  ? == 0 #2
+    c _ @putchar #0
+    c 5 @heap_used
+    c _ @put_u64 5
+    r #0
+  ? == 0 #3
+    c 5 @get_u64
+    c 6 @alloc 5
+    c _ @putchar #0
+    c _ @put_u64 6
+    r #0
+  ? == 0 #4
+    c 5 @getchar
+    c _ @get_bytes 4 5
+    c _ @putchar #0
+    c _ @put_bytes 4 5
+    r #0
+  ? == 0 #5
+    c _ @putchar #0
+    c _ @exit #0
+    r #0
+  ? == 0 #6
+    c _ @putchar #0
+    c 5 @cur_el
+    c _ @put_u64 5
+    r #0
+  ; fs_write
+  ? == 0 #16
+    c 5 @get_u16
+    c _ @get_bytes 4 5
+    c 6 @get_u32
+    + 7 4 #256
+    c _ @get_bytes 7 6
+    c 8 @fs_write 1 4 5 7 6
+    c _ @putchar 8
+    r #0
+  ; fs_read
+  ? == 0 #17
+    c 5 @get_u16
+    c _ @get_bytes 4 5
+    c 6 @fs_find 1 4 5
+    ? < 6 #0
+      c _ @putchar #1
+      r #0
+    * 7 6 #4
+    + 8 7 #3
+    l 9 1 8
+    + 10 7 #2
+    l 11 1 10
+    c _ @putchar #0
+    c _ @put_u32 9
+    c _ @put_bytes 11 9
+    r #0
+  ; fs_list
+  ? == 0 #18
+    c _ @putchar #0
+    l 5 1 #64
+    c _ @put_u32 5
+    = 6 #0
+    ^ < 6 #16
+      * 7 6 #4
+      + 8 7 #1
+      l 9 1 8
+      ? > 9 #0
+        c _ @put_u16 9
+        l 10 1 7
+        c _ @put_bytes 10 9
+        + 11 7 #3
+        l 12 1 11
+        c _ @put_u32 12
+      + 6 6 #1
+    r #0
+  ; fs_delete
+  ? == 0 #19
+    c 5 @get_u16
+    c _ @get_bytes 4 5
+    c 6 @fs_delete 1 4 5
+    c _ @putchar 6
+    r #0
+  ; fs_stat
+  ? == 0 #20
+    c 5 @get_u16
+    c _ @get_bytes 4 5
+    c 6 @fs_find 1 4 5
+    ? < 6 #0
+      c _ @putchar #1
+      r #0
+    * 7 6 #4
+    + 8 7 #3
+    l 9 1 8
+    c _ @putchar #0
+    c _ @put_u32 9
+    r #0
+  ; proc_spawn
+  ? == 0 #32
+    c 5 @get_u16
+    c _ @get_bytes 4 5
+    c 6 @getchar
+    c 7 @proc_spawn 2 4 5 6
+    ? == 7 #0
+      c _ @putchar #1
+      r #0
+    c _ @putchar #0
+    c _ @put_u32 7
+    r #0
+  ; proc_list
+  ? == 0 #33
+    c _ @putchar #0
+    = 5 #0
+    = 6 #0
+    ^ < 6 #8
+      * 7 6 #5
+      l 8 2 7
+      ? != 8 #0
+        + 5 5 #1
+      + 6 6 #1
+    c _ @put_u32 5
+    = 6 #0
+    ^ < 6 #8
+      * 7 6 #5
+      l 8 2 7
+      ? != 8 #0
+        + 9 6 #1
+        c _ @put_u32 9
+        c _ @put_u32 8
+        + 10 7 #2
+        l 11 2 10
+        c _ @put_u16 11
+        + 15 7 #1
+        l 12 2 15
+        c _ @put_bytes 12 11
+        + 13 7 #3
+        l 14 2 13
+        c _ @put_u64 14
+      + 6 6 #1
+    r #0
+  ; proc_kill
+  ? == 0 #34
+    c 5 @get_u32
+    c 6 @proc_kill 2 5
+    c _ @putchar 6
+    r #0
+  ; proc_info
+  ? == 0 #35
+    c 5 @get_u32
+    ? <= 5 #0
+      c _ @putchar #1
+      r #0
+    ? > 5 #8
+      c _ @putchar #1
+      r #0
+    - 6 5 #1
+    * 7 6 #5
+    l 8 2 7
+    ? == 8 #0
+      c _ @putchar #1
+      r #0
+    c _ @putchar #0
+    c _ @put_u32 5
+    c _ @put_u32 8
+    + 9 7 #2
+    l 10 2 9
+    c _ @put_u16 10
+    + 11 7 #1
+    l 12 2 11
+    c _ @put_bytes 12 10
+    + 13 7 #3
+    l 14 2 13
+    c _ @put_u64 14
+    r #0
+  ; net_connect
+  ? == 0 #48
+    c 5 @get_u32
+    c 6 @net_open 3 5
+    ? < 6 #0
+      c _ @putchar #1
+      r #0
+    c _ @putchar #0
+    c _ @put_u32 6
+    r #0
+  ; net_send
+  ? == 0 #49
+    c 5 @get_u32
+    c 6 @get_u32
+    c _ @get_bytes 4 6
+    c 7 @net_send 3 5 4 6
+    ? < 7 #0
+      c _ @putchar #1
+      r #0
+    c _ @putchar #0
+    c _ @put_u32 7
+    r #0
+  ; net_recv
+  ? == 0 #50
+    c 5 @get_u32
+    c 6 @get_u32
+    c 7 @net_recv 3 5 4 6
+    ? < 7 #0
+      c _ @putchar #1
+      r #0
+    c _ @putchar #0
+    c _ @put_u32 7
+    c _ @put_bytes 4 7
+    r #0
+  ; net_close
+  ? == 0 #51
+    c 5 @get_u32
+    c 6 @net_close 3 5
+    c _ @putchar 6
+    r #0
+  c _ @putchar #255
+  r #0
+
+@main 0
+  c 0 @alloc #520
+  s 0 #64 #0
+  c 1 @alloc #320
+  c 2 @alloc #320
+  c 3 @alloc #16384
+  ^ #1
+    c 4 @getchar
+    c _ @handle 4 0 1 2 3
+    c _ @proc_poll 1
+  r #0

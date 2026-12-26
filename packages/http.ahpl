@@ -1,0 +1,307 @@
+; http: minimal HTTP/1.x helpers (request parsing, responses, static files, proxy).
+@use "sys.ahpl"
+@use "str.ahpl"
+@use "net.ahpl"
+
+@http_reason 1
+  ? == 0 #200
+    r "200 OK"
+  ? == 0 #400
+    r "400 Bad Request"
+  ? == 0 #404
+    r "404 Not Found"
+  ? == 0 #405
+    r "405 Method Not Allowed"
+  ? == 0 #502
+    r "502 Bad Gateway"
+  r "500 Internal Server Error"
+
+; mime(path, len) -> Content-Type literal
+@http_mime 2
+  = 2 #0
+  = 3 #0
+  ^ < 3 1
+    c 4 @byte 0 3
+    ? == 4 #46
+      = 2 3
+    + 3 3 #1
+  c 5 @eq_at 0 2 ".html"
+  ? 5
+    r "text/html; charset=utf-8"
+  c 5 @eq_at 0 2 ".htm"
+  ? 5
+    r "text/html; charset=utf-8"
+  c 5 @eq_at 0 2 ".css"
+  ? 5
+    r "text/css; charset=utf-8"
+  c 5 @eq_at 0 2 ".js"
+  ? 5
+    r "text/javascript; charset=utf-8"
+  c 5 @eq_at 0 2 ".json"
+  ? 5
+    r "application/json"
+  c 5 @eq_at 0 2 ".txt"
+  ? 5
+    r "text/plain; charset=utf-8"
+  c 5 @eq_at 0 2 ".svg"
+  ? 5
+    r "image/svg+xml"
+  c 5 @eq_at 0 2 ".png"
+  ? 5
+    r "image/png"
+  c 5 @eq_at 0 2 ".jpg"
+  ? 5
+    r "image/jpeg"
+  c 5 @eq_at 0 2 ".ico"
+  ? 5
+    r "image/x-icon"
+  c 5 @eq_at 0 2 ".wasm"
+  ? 5
+    r "application/wasm"
+  r "application/octet-stream"
+
+; find_hdr_end(buf, len) -> offset after blank line, or -1
+@http_find_hdr_end 2
+  = 2 #0
+  ^ < 2 1
+    c 3 @byte 0 2
+    ? == 3 #10
+      + 4 2 #1
+      ? < 4 0
+        c 5 @byte 0 4
+        ? == 5 #10
+          r 4
+      ? >= 2 #3
+        c 6 @byte 0 2
+        ; check \r\n\r\n ending at 2: bytes 2-3..2 are 13,10,13,10
+        ? == 6 #10
+          - 7 2 #1
+          c 8 @byte 0 7
+          ? == 8 #13
+            - 9 2 #2
+            c 10 @byte 0 9
+            ? == 10 #10
+              - 11 2 #3
+              c 12 @byte 0 11
+              ? == 12 #13
+                r 4
+    + 2 2 #1
+  r #-1
+
+; parse(buf, len, out) -> 1 ok, 0 bad
+; out[0]=method len, out[1]=path off, out[2]=path len,
+; out[3]=hdr end, out[4]=content-length, out[5]=request-line end
+@http_parse 3
+  c 3 @http_find_hdr_end 0 1
+  ? < 3 #0
+    r #0
+  = 4 #0
+  ^ < 4 1
+    c 5 @byte 0 4
+    ? == 5 #32
+      s 2 #0 4
+      + 6 4 #1
+      = 7 6
+      = 13 #0
+      ^ == 13 #0
+        ? >= 7 3
+          = 13 #1
+        :
+          c 8 @byte 0 7
+          ? == 8 #32
+            = 13 #1
+          ? == 8 #63
+            = 13 #1
+          ? == 8 #13
+            = 13 #1
+          ? == 8 #10
+            = 13 #1
+          ? == 13 #0
+            + 7 7 #1
+      s 2 #1 6
+      - 9 7 6
+      s 2 #2 9
+      s 2 #3 3
+      = 15 #0
+      s 2 #4 15
+      = 10 7
+      = 14 #0
+      ^ == 14 #0
+        ? >= 10 3
+          = 14 #1
+        :
+          c 11 @byte 0 10
+          ? == 11 #10
+            + 12 10 #1
+            s 2 #5 12
+            = 16 12
+            ^ < 16 3
+              c 17 @byte 0 16
+              ? == 17 #67
+                c 18 @starts_at 0 16 3 "Content-Length: "
+                ? 18
+                  + 19 16 #16
+                  = 20 #0
+                  = 21 #0
+                  ^ == 21 #0
+                    c 22 @byte 0 19
+                    ? > 22 #32
+                      * 20 20 #10
+                      - 22 22 #48
+                      + 20 20 22
+                      + 19 19 #1
+                    :
+                      = 21 #1
+                  s 2 #4 20
+                  = 16 3
+              + 16 16 #1
+            r #1
+          + 10 10 #1
+      r #0
+    + 4 4 #1
+  r #0
+
+; path_safe(buf, len): starts with '/', no control bytes, no ".."
+@http_path_safe 2
+  ? < 1 #1
+    r #0
+  c 2 @byte 0 #0
+  ? != 2 #47
+    r #0
+  = 3 #0
+  ^ < 3 1
+    c 4 @byte 0 3
+    ? < 4 #32
+      r #0
+    ? == 4 #46
+      + 5 3 #1
+      ? < 5 1
+        c 6 @byte 0 5
+        ? == 6 #46
+          r #0
+        ? == 6 #47
+          r #0
+    + 3 3 #1
+  r #1
+
+; build_head(scratch, reason, ctype, clen) -> header length
+@http_build_head 4
+  = 4 #0
+  c 4 @append_cstr 0 "HTTP/1.1 " 4
+  c 4 @append_cstr 0 1 4
+  c 4 @append_cstr 0 "\r\nContent-Type: " 4
+  c 4 @append_cstr 0 2 4
+  c 4 @append_cstr 0 "\r\nContent-Length: " 4
+  c 4 @append_int 0 3 4
+  c 4 @append_cstr 0 "\r\nConnection: close\r\n\r\n" 4
+  r 4
+
+; send_error(fd, code, scratch)
+@http_send_error 3
+  c 3 @http_reason 1
+  c 4 @str_len 3
+  c 5 @http_build_head 2 3 "text/plain; charset=utf-8" 4
+  c _ @net_send_all 0 2 5
+  c _ @net_send_all 0 3 4
+  r #0
+
+; send_file(fd, path, scratch, is_head) -> 1 served, 0 not found
+@http_send_file 4
+  c 4 @dt_open 1 #0 #0
+  ? < 4 #0
+    r #0
+  c 5 @dt_lseek 4 #0 #2
+  ? < 5 #0
+    c _ @dt_close 4
+    r #0
+  c _ @dt_lseek 4 #0 #0
+  c 6 @str_len 1
+  c 7 @http_mime 1 6
+  c 8 @http_build_head 2 "200 OK" 7 5
+  c _ @net_send_all 0 2 8
+  ? 3
+    c _ @dt_close 4
+    r #1
+  = 10 #0
+  ^ == 10 #0
+    c 9 @dt_read 4 2 #8192
+    ? == 9 #-4
+    :
+        ? <= 9 #0
+          = 10 #1
+        :
+          c _ @net_send_all 0 2 9
+  c _ @dt_close 4
+  r #1
+
+; proxy(fd, ip, port, reqbuf, reqlen, meta)
+; meta[0]=path off, meta[1]=path len, meta[2]=hdr end,
+; meta[3]=strip len, meta[4]=content-length, meta[5]=line end,
+; meta[6]=scratch buf, meta[7]=scratch cap, meta[8]=method len
+@http_proxy 6
+  c 6 @net_connect 1 2
+  ? < 6 #0
+    c _ @http_send_error 0 #502 7
+    r #0
+  ; build forwarded request head in scratch
+  l 8 5 #6
+  = 9 #0
+  ; method
+  l 10 5 #8
+  c 9 @append_bytes 8 3 10 9
+  c 9 @append_cstr 8 " " 9
+  ; path after stripping prefix
+  l 11 5 #0
+  l 12 5 #1
+  l 13 5 #3
+  + 14 11 13
+  + 16 3 14
+  - 15 12 13
+  ? == 15 #0
+    c 9 @append_cstr 8 "/" 9
+  :
+    c 17 @append_bytes 8 16 15 9
+    = 9 17
+  c 9 @append_cstr 8 " HTTP/1.0\r\nConnection: close\r\n" 9
+  ; copy original header lines after request line
+  l 18 5 #5
+  l 19 5 #2
+  - 20 19 18
+  ? > 20 #0
+    + 22 3 18
+    c 21 @append_bytes 8 22 20 9
+    = 9 21
+  c _ @net_send_all 6 8 9
+  ; body already read
+  l 22 5 #2
+  - 23 4 22
+  ? > 23 #0
+    + 24 3 22
+    c _ @net_send_all 6 24 23
+  ; remaining body not yet read
+  l 25 5 #4
+  - 26 25 23
+  ? > 26 #0
+    c 27 @alloc #4096
+    = 28 #0
+    ^ < 28 26
+      - 29 26 28
+      ? > 29 #4096
+        = 29 #4096
+      c 30 @net_recv 0 27 29
+      ? <= 30 #0
+        r #0
+      c 31 @net_send_all 6 27 30
+      + 28 28 30
+  ; relay response
+  = 33 #0
+  ^ == 33 #0
+    c 32 @net_recv 6 8 #8192
+    ? == 32 #-4
+    :
+        ? <= 32 #0
+          = 33 #1
+        :
+          c _ @net_send_all 0 8 32
+  c _ @net_close 6
+  r #1

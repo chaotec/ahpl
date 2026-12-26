@@ -1,0 +1,1 @@
+fn main(){ let n = 200000usize; let mut a = vec![1u8; n]; let mut p = 2usize; while p*p < n { if a[p] == 1 { let mut j = p*p; while j < n { a[j] = 0; j += p; } } p += 1; } let c: usize = a.iter().filter(|&&x| x == 1).count(); println!("{}", c); }

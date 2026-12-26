@@ -1,0 +1,38 @@
+# Rust build output
+/target/
+Cargo.lock
+
+# Compiled artifacts
+/build/
+/snake
+/ahpkg
+*.o
+*.bin
+
+# Bench binaries (sources and results are tracked)
+/bench/array_ahpl
+/bench/array_c
+/bench/array_cpp
+/bench/array_go
+/bench/array_rs
+/bench/fib_ahpl
+/bench/fib_c
+/bench/fib_cpp
+/bench/fib_go
+/bench/fib_rs
+/bench/loop_ahpl
+/bench/loop_c
+/bench/loop_cpp
+/bench/loop_go
+/bench/loop_rs
+/bench/sieve_ahpl
+/bench/sieve_c
+/bench/sieve_cpp
+/bench/sieve_go
+/bench/sieve_rs
+
+# Stray template dirs
+/{{HOMEBREW_PREFIX}}/
+/{{pkgetc}}/
+
+.DS_Store

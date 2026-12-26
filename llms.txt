@@ -1,0 +1,68 @@
+# AHPL — AI-Native Programming Language
+
+> AHPL is a minimal programming language designed for AI to write and maintain.
+> It compiles directly to ARM64 machine code (hand-written Mach-O), has no GC,
+> no runtime, and no dependencies. The compiler is self-hosted in AHPL and
+> reaches a byte-identical bootstrap fixed point.
+
+## Start here
+
+- [Language Card (cell form, ~350 tokens)](docs/LANG_CARD.md): complete syntax and builtins in one page.
+- [AI-Friendly Design](docs/AI_FRIENDLY.md): why AHPL is cheap for LLMs to learn and generate.
+- [Design](docs/DESIGN.md): architecture, codegen, optimizations.
+- [Semantics](docs/SEMANTICS.md): precise operational semantics.
+- [Builtins](docs/BUILTINS.md): runtime primitives and syscalls.
+- [Grammar (EBNF)](docs/grammar.ebnf) and [GBNF for constrained decoding](docs/ahpl.gbnf).
+- [Packages](docs/PACKAGES.md): sys / str / net / http in pure AHPL.
+- [Package manager](docs/PACKAGE.md): ahpkg.
+- [Examples](examples/): hello, fib, HTTP server, nginx-like proxy, snake, bare-metal OS.
+
+## Language in one example
+
+```ahpl
+; fib(n) in AHPL v2 (cell form)
+@fib 1
+  ? < 0 #2
+    r 0
+  :
+    - 1 0 #1
+    c 2 @fib 1
+    - 1 0 #2
+    c 3 @fib 1
+    + 4 2 3
+    r 4
+
+@main 0
+  = 0 #30
+  c 1 @fib 0
+  p "fib(30) = "
+  p 1
+  p "\n"
+```
+
+Rules: one instruction per line, fixed fields `op dst a b`; operands are cell
+index `3`, immediate `#5`, string `"s"`, or function `@f`; indentation defines
+blocks; `;` starts a comment. No keywords, no parentheses, no operator
+precedence.
+
+## Build and run
+
+```bash
+cargo build --release
+./target/release/ahpl run examples/hello.ahpl
+./target/release/ahpl build examples/fib.ahpl -o fib && ./fib
+./scripts/bootstrap.sh   # self-hosting fixed-point check
+```
+
+## Agent instructions
+
+- [AGENTS.md](AGENTS.md): how an AI agent should read, write, and test AHPL.
+- [docs/CARD.md](docs/CARD.md): ultra-compact cheat sheet for prompts.
+
+## Source map
+
+- `compiler/ahplc.ahpl` — self-hosted compiler written in AHPL.
+- `src/` — stage0 Rust compiler (lexer, parser, codegen, Mach-O writer, CLI).
+- `packages/`, `lib/`, `pkg/` — standard packages and package manager.
+- `bench/` — benchmarks against C, C++, Rust, Go, Python.
+- `tests/e2e.rs` — end-to-end tests.

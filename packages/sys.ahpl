@@ -1,0 +1,104 @@
+; sys: Darwin arm64 raw syscalls behind @syscall.
+; Every wrapper returns the raw result, or -errno on failure.
+
+@dt_fork 0
+  ; On arm64 Darwin the raw fork returns the child pid in both processes;
+  ; the child is the one whose getpid() equals that pid.
+  c 1 @syscall #2
+  ? <= 1 #0
+    r 1
+  c 2 @syscall #20
+  ? == 2 1
+    r #0
+  r 1
+
+@dt_exit 1
+  c _ @syscall #1 0
+  r #0
+
+@dt_read 3
+  c 0 @syscall #3 0 1 2
+  r 0
+
+@dt_write 3
+  c 0 @syscall #4 0 1 2
+  r 0
+
+@dt_open 3
+  c 0 @syscall #5 0 1 2
+  r 0
+
+@dt_close 1
+  c 0 @syscall #6 0
+  r 0
+
+@dt_wait4 3
+  c 0 @syscall #7 0 1 2 #0
+  r 0
+
+@dt_kill 2
+  c 0 @syscall #37 0 1
+  r 0
+
+@dt_chmod 2
+  c 0 @syscall #15 0 1
+  r 0
+
+@dt_getpid 0
+  c 0 @syscall #20
+  r 0
+
+@dt_lseek 3
+  c 0 @syscall #199 0 1 2
+  r 0
+
+@dt_gettimeofday 1
+  c 0 @syscall #116 0
+  r 0
+
+@dt_pipe 1
+  c 0 @syscall #42 0
+  r 0
+
+; constant queries (no global state in v2; constants are 0-arg functions)
+@dt_af_inet 0
+  r #2
+
+@dt_sock_stream 0
+  r #1
+
+@dt_sol_socket 0
+  r #65535
+
+@dt_so_reuseaddr 0
+  r #4
+
+@dt_so_reuseport 0
+  r #512
+
+@dt_so_nosigpipe 0
+  r #4130
+
+@dt_o_rdonly 0
+  r #0
+
+@dt_o_wronly 0
+  r #1
+
+@dt_o_creat 0
+  r #512
+
+@dt_o_trunc 0
+  r #1024
+
+@dt_wnohang 0
+  r #1
+
+@dt_eintr 0
+  r #4
+
+@dt_eagain 0
+  r #35
+
+@dt_seek_end 0
+  r #2

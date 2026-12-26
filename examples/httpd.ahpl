@@ -1,0 +1,44 @@
+; AHPL v2 minimal HTTP server (prefork, one fork per connection)
+; usage: ahpl run examples/httpd.ahpl [port]   (default 8080)
+; GET /  -> "hello from AHPL!\n", anything else -> 404
+
+@handle 1
+  c 1 @alloc #4096
+  c 2 @fd_read 0 1 #4095
+  ? <= 2 #0
+    r #0
+  c _ @setbyte 1 2 #0
+  c 3 @alloc #1024
+  c 4 @str_starts 1 "GET / "
+  ? == 4 #1
+    c 5 @str_copy 3 "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 17\r\nConnection: close\r\n\r\nhello from AHPL!\n"
+  :
+    c 5 @str_copy 3 "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+  c _ @fd_write 0 3 5
+  c _ @fd_close 0
+  r #0
+
+@main 0
+  = 0 #8080
+  c 1 @argc
+  ? > 1 #1
+    c 2 @arg #1
+    c 0 @atoi 2
+  c 3 @tcp_listen 0
+  ? < 3 #0
+    p "listen failed\n"
+    r #0
+  p "listening\n"
+  = 4 #0
+  ^ == 4 #0
+    c 5 @tcp_accept 3
+    ? < 5 #0
+      = 4 #1
+    :
+      c 6 @fork
+      ? == 6 #0
+        c _ @handle 5
+        c _ @exit #0
+      :
+        c _ @fd_close 5
+  r #0
